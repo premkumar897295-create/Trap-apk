@@ -1,39 +1,45 @@
 name: Build Android APK
+
 on:
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Unzip project
-        run: unzip -o trap.zip
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip project cleanly
+        run: |
+          unzip -q trap.zip -d extracted
+          PKG_PATH=$(find extracted -name "package.json" | head -n 1)
+          if [ -z "$PKG_PATH" ]; then
+            echo "Error: package.json not found inside trap.zip!"
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$PKG_PATH")
+          cp -r "$PROJECT_DIR"/* .
+          rm -rf extracted
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 20
+
       - name: Install EAS CLI and dependencies
         run: |
           npm install -g eas-cli
           npm install
+
       - name: Create eas.json and app.json config
         run: |
           if [ ! -f eas.json ]; then
-            echo '{"build":{"preview":{"android":{"buildType":"apk"}}}}' > eas.json
+            echo '{"cli":{"version":">= 5.0.0"},"build":{"preview":{"android":{"buildType":"apk"}},"production":{}}}' > eas.json
           fi
-          node -e '
-            const fs = require("fs");
-            if (fs.existsSync("app.json")) {
-              const app = JSON.parse(fs.readFileSync("app.json", "utf8"));
-              app.expo = app.expo || {};
-              app.expo.owner = "trap-social";
-              app.expo.android = app.expo.android || {};
-              app.expo.android.package = app.expo.android.package || "com.trapsocial.trap";
-              fs.writeFileSync("app.json", JSON.stringify(app, null, 2));
-            }
-          '
+
       - name: Build APK
-        run: eas build -p android --profile preview --non-interactive
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: eas build -p android --profile preview --non-interactive --no-wait
         
